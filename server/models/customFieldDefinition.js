@@ -153,6 +153,16 @@ const CustomFieldDefinition = {
       return { field, error: null };
     } catch (error) {
       console.error("FAILED TO CREATE CUSTOM FIELD.", error.message);
+
+      // Handle Prisma unique constraint errors
+      if (error.code === "P2002" && error.meta?.target?.includes("fieldName")) {
+        const fieldName = data.fieldName || this.normalizeFieldName(data.displayLabel);
+        return {
+          field: null,
+          error: `A custom field with the name '${fieldName}' already exists. Please choose a different name.`,
+        };
+      }
+
       return { field: null, error: error.message };
     }
   },
@@ -279,6 +289,15 @@ const CustomFieldDefinition = {
       return { success: true, error: null };
     } catch (error) {
       console.error(error.message);
+
+      // Handle Prisma unique constraint errors
+      if (error.code === "P2002" && error.meta?.target?.includes("fieldName")) {
+        return {
+          success: false,
+          error: `A custom field with this name already exists. Please choose a different name.`,
+        };
+      }
+
       return { success: false, error: error.message };
     }
   },

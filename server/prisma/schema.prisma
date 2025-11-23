@@ -69,6 +69,7 @@ model users {
   lastUpdatedAt               DateTime                      @default(now())
   dailyMessageLimit           Int?
   bio                         String?                       @default("")
+  metadata                    String?
   workspace_chats             workspace_chats[]
   workspace_users             workspace_users[]
   embed_configs               embed_configs[]
@@ -148,9 +149,10 @@ model workspaces {
   workspace_suggested_messages workspace_suggested_messages[]
   embed_configs                embed_configs[]
   threads                      workspace_threads[]
-  workspace_agent_invocations  workspace_agent_invocations[]
-  prompt_history               prompt_history[]
-  workspace_parsed_files       workspace_parsed_files[]
+  workspace_agent_invocations   workspace_agent_invocations[]
+  prompt_history                prompt_history[]
+  workspace_parsed_files        workspace_parsed_files[]
+  user_custom_field_definitions user_custom_field_definitions[]
 }
 
 model workspace_threads {
@@ -390,4 +392,23 @@ model workspace_parsed_files {
 
   @@index([workspaceId])
   @@index([userId])
+}
+
+model user_custom_field_definitions {
+  id             Int         @id @default(autoincrement())
+  fieldName      String      @unique
+  displayLabel   String
+  fieldType      String
+  options        String?
+  defaultValue   String?
+  maxCharLimit   Int?
+  isAdminOnly    Boolean     @default(false)
+  isInstanceWide Boolean     @default(true)
+  workspaceId    Int?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @default(now())
+  workspace      workspaces? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@map("user_custom_field_definitions")
 }

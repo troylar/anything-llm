@@ -1,5 +1,6 @@
 const prisma = require("../utils/prisma");
 const moment = require("moment");
+const { sanitizeForPrompt } = require("../utils/customFields/validation");
 
 /**
  * @typedef {Object} SystemPromptVariable
@@ -111,6 +112,91 @@ const SystemPromptVariables = {
   ],
 
   /**
+   * Generates custom field variables from field definitions
+   * @param {number|null} userId - the current user ID
+   * @param {number|null} workspaceId - the current workspace ID
+   * @returns {Promise<SystemPromptVariable[]>}
+   */
+  getCustomFieldVariables: async function (userId = null, workspaceId = null) {
+    try {
+      // Fetch all custom field definitions (instance-wide and workspace-specific)
+      const whereClause = workspaceId
+        ? {
+            OR: [
+              { isInstanceWide: true },
+              { workspaceId: Number(workspaceId), isInstanceWide: false },
+            ],
+          }
+        : { isInstanceWide: true };
+
+      const customFields =
+        await prisma.user_custom_field_definitions.findMany({
+          where: whereClause,
+          select: {
+            fieldName: true,
+            displayLabel: true,
+            fieldType: true,
+            isAdminOnly: true,
+          },
+        });
+
+      // Generate a variable for each custom field
+      return customFields.map((field) => ({
+        key: `user.${field.fieldName}`,
+        value: async (userId = null) => {
+          if (!userId) return `[User ${field.displayLabel}]`;
+
+          try {
+            // Fetch user metadata
+            const user = await prisma.users.findUnique({
+              where: { id: Number(userId) },
+              select: { metadata: true },
+            });
+
+            if (!user || !user.metadata) return "";
+
+            // Parse metadata JSON
+            let metadata = {};
+            try {
+              metadata =
+                typeof user.metadata === "string"
+                  ? JSON.parse(user.metadata)
+                  : user.metadata;
+            } catch (parseError) {
+              console.error(
+                `Error parsing user metadata for user ${userId}:`,
+                parseError
+              );
+              return "";
+            }
+
+            // Get field value
+            const value = metadata[field.fieldName];
+
+            // Handle missing/null values
+            if (value === null || value === undefined) return "";
+
+            // Sanitize and format value
+            return sanitizeForPrompt(value);
+          } catch (error) {
+            console.error(
+              `Error fetching custom field ${field.fieldName} for user ${userId}:`,
+              error
+            );
+            return "";
+          }
+        },
+        description: `${field.displayLabel}${field.isAdminOnly ? " (Admin-only)" : ""}`,
+        type: "user",
+        multiUserRequired: true,
+      }));
+    } catch (error) {
+      console.error("Error loading custom field variables:", error);
+      return [];
+    }
+  },
+
+  /**
    * Gets a system prompt variable by its key
    * @param {string} key
    * @returns {Promise<SystemPromptVariable>}
@@ -127,9 +213,10 @@ const SystemPromptVariables = {
    * Retrieves all system prompt variables with dynamic variables as well
    * as user defined variables
    * @param {number|null} userId - the current user ID (determines if in multi-user mode)
+   * @param {number|null} workspaceId - the current workspace ID (for workspace-scoped custom fields)
    * @returns {Promise<SystemPromptVariable[]>}
    */
-  getAll: async function (userId = null) {
+  getAll: async function (userId = null, workspaceId = null) {
     // All user-defined system variables are available to everyone globally since only admins can create them.
     const userDefinedSystemVariables =
       await prisma.system_prompt_variables.findMany();
@@ -148,7 +235,16 @@ const SystemPromptVariables = {
       ? this.DEFAULT_VARIABLES.filter((v) => !v.multiUserRequired)
       : this.DEFAULT_VARIABLES;
 
-    return [...defaultSystemVariables, ...formattedDbVars];
+    // Load custom field variables if userId is provided (multi-user mode)
+    const customFieldVariables = userId
+      ? await this.getCustomFieldVariables(userId, workspaceId)
+      : [];
+
+    return [
+      ...defaultSystemVariables,
+      ...formattedDbVars,
+      ...customFieldVariables,
+    ];
   },
 
   /**
@@ -231,7 +327,7 @@ const SystemPromptVariables = {
     if (!str) return str;
 
     try {
-      const allVariables = await this.getAll(userId);
+      const allVariables = await this.getAll(userId, workspaceId);
       let result = str;
 
       // Find all variable patterns in the string

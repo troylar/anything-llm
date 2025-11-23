@@ -105,6 +105,9 @@ export default {
     invites: () => {
       return `/settings/invites`;
     },
+    customFields: () => {
+      return `/settings/custom-fields`;
+    },
     workspaces: () => {
       return `/settings/workspaces`;
     },

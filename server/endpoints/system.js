@@ -16,6 +16,7 @@ const { handleAssetUpload, handlePfpUpload } = require("../utils/files/multer");
 const { v4 } = require("uuid");
 const { SystemSettings } = require("../models/systemSettings");
 const { User } = require("../models/user");
+const { UserMetadata } = require("../models/userMetadata");
 const { validatedRequest } = require("../utils/middleware/validatedRequest");
 const fs = require("fs");
 const path = require("path");
@@ -1263,7 +1264,11 @@ function systemEndpoints(app) {
     async (request, response) => {
       try {
         const user = await userFromSession(request, response);
-        const variables = await SystemPromptVariables.getAll(user?.id);
+        const { workspaceId } = queryParams(request);
+        const variables = await SystemPromptVariables.getAll(
+          user?.id,
+          workspaceId ? Number(workspaceId) : null
+        );
         response.status(200).json({ variables });
       } catch (error) {
         console.error("Error fetching system prompt variables:", error);
@@ -1412,6 +1417,182 @@ function systemEndpoints(app) {
         response.status(500).json({
           success: false,
           error: `Unable to connect to ${engine}. Please verify your connection details.`,
+        });
+      }
+    }
+  );
+
+  // User metadata endpoints
+  app.get(
+    "/user/:userId/metadata",
+    [validatedRequest],
+    async (request, response) => {
+      try {
+        const { userId } = request.params;
+        const sessionUser = await userFromSession(request, response);
+
+        // Users can only view their own metadata unless admin
+        if (sessionUser.role !== "admin" && sessionUser.id !== Number(userId)) {
+          return response.status(403).json({
+            success: false,
+            error: "Forbidden: Cannot view another user's metadata",
+          });
+        }
+
+        const { workspaceId } = queryParams(request);
+        const metadata = await UserMetadata.getWithDefinitions(
+          userId,
+          workspaceId ? Number(workspaceId) : null
+        );
+
+        response.status(200).json({ success: true, metadata });
+      } catch (error) {
+        console.error("Error getting user metadata:", error);
+        response.status(500).json({
+          success: false,
+          error: `Failed to get user metadata: ${error.message}`,
+        });
+      }
+    }
+  );
+
+  app.put(
+    "/user/:userId/metadata",
+    [validatedRequest],
+    async (request, response) => {
+      try {
+        const { userId } = request.params;
+        const sessionUser = await userFromSession(request, response);
+        const { workspaceId, ...fieldUpdates } = reqBody(request);
+
+        const result = await UserMetadata.update(
+          userId,
+          fieldUpdates,
+          sessionUser,
+          workspaceId ? Number(workspaceId) : null
+        );
+
+        if (result.error) {
+          return response.status(400).json({
+            success: false,
+            error: result.error,
+          });
+        }
+
+        response.status(200).json({
+          success: true,
+          metadata: result.metadata,
+          updated: result.updated,
+        });
+      } catch (error) {
+        console.error("Error updating user metadata:", error);
+        response.status(500).json({
+          success: false,
+          error: `Failed to update user metadata: ${error.message}`,
+        });
+      }
+    }
+  );
+
+  app.get(
+    "/user/:userId/metadata/:fieldName",
+    [validatedRequest],
+    async (request, response) => {
+      try {
+        const { userId, fieldName } = request.params;
+        const sessionUser = await userFromSession(request, response);
+
+        // Users can only view their own metadata unless admin
+        if (sessionUser.role !== "admin" && sessionUser.id !== Number(userId)) {
+          return response.status(403).json({
+            success: false,
+            error: "Forbidden: Cannot view another user's metadata",
+          });
+        }
+
+        const value = await UserMetadata.getFieldValue(userId, fieldName);
+
+        response.status(200).json({ success: true, value });
+      } catch (error) {
+        console.error("Error getting field value:", error);
+        response.status(500).json({
+          success: false,
+          error: `Failed to get field value: ${error.message}`,
+        });
+      }
+    }
+  );
+
+  app.put(
+    "/user/:userId/metadata/:fieldName",
+    [validatedRequest],
+    async (request, response) => {
+      try {
+        const { userId, fieldName } = request.params;
+        const sessionUser = await userFromSession(request, response);
+        const { value, workspaceId } = reqBody(request);
+
+        const result = await UserMetadata.updateField(
+          userId,
+          fieldName,
+          value,
+          sessionUser,
+          workspaceId ? Number(workspaceId) : null
+        );
+
+        if (result.error) {
+          return response.status(400).json({
+            success: false,
+            error: result.error,
+          });
+        }
+
+        response.status(200).json({
+          success: true,
+          value: result.value,
+        });
+      } catch (error) {
+        console.error("Error updating field value:", error);
+        response.status(500).json({
+          success: false,
+          error: `Failed to update field value: ${error.message}`,
+        });
+      }
+    }
+  );
+
+  app.delete(
+    "/user/:userId/metadata/:fieldName",
+    [validatedRequest],
+    async (request, response) => {
+      try {
+        const { userId, fieldName } = request.params;
+        const sessionUser = await userFromSession(request, response);
+        const { workspaceId } = queryParams(request);
+
+        const result = await UserMetadata.deleteField(
+          userId,
+          fieldName,
+          sessionUser,
+          workspaceId ? Number(workspaceId) : null
+        );
+
+        if (!result.success) {
+          return response.status(400).json({
+            success: false,
+            error: result.error,
+          });
+        }
+
+        response.status(200).json({
+          success: true,
+          message: "Field deleted successfully",
+        });
+      } catch (error) {
+        console.error("Error deleting field value:", error);
+        response.status(500).json({
+          success: false,
+          error: `Failed to delete field value: ${error.message}`,
         });
       }
     }

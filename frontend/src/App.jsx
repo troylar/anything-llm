@@ -25,6 +25,7 @@ const InvitePage = lazy(() => import("@/pages/Invite"));
 const WorkspaceChat = lazy(() => import("@/pages/WorkspaceChat"));
 const AdminUsers = lazy(() => import("@/pages/Admin/Users"));
 const AdminInvites = lazy(() => import("@/pages/Admin/Invitations"));
+const AdminCustomFields = lazy(() => import("@/pages/Admin/CustomFields"));
 const AdminWorkspaces = lazy(() => import("@/pages/Admin/Workspaces"));
 const AdminLogs = lazy(() => import("@/pages/Admin/Logging"));
 const AdminAgents = lazy(() => import("@/pages/Admin/Agents"));
@@ -244,6 +245,10 @@ export default function App() {
                     <Route
                       path="/settings/invites"
                       element={<ManagerRoute Component={AdminInvites} />}
+                    />
+                    <Route
+                      path="/settings/custom-fields"
+                      element={<AdminRoute Component={AdminCustomFields} />}
                     />
                     <Route
                       path="/settings/users"

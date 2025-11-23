@@ -2,18 +2,44 @@ import { useLanguageOptions } from "@/hooks/useLanguageOptions";
 import usePfp from "@/hooks/usePfp";
 import System from "@/models/system";
 import Appearance from "@/models/appearance";
+import UserMetadata from "@/models/userMetadata";
 import { AUTH_USER } from "@/utils/constants";
 import showToast from "@/utils/toast";
-import { Info, Plus, X } from "@phosphor-icons/react";
+import { Info, Plus, X, CaretDown, CaretUp } from "@phosphor-icons/react";
 import ModalWrapper from "@/components/ModalWrapper";
 import { useTheme } from "@/hooks/useTheme";
 import { useTranslation } from "react-i18next";
 import { useState, useEffect } from "react";
 import { Tooltip } from "react-tooltip";
+import CustomFieldInput from "@/components/UserProfile/CustomFieldInput";
 
 export default function AccountModal({ user, hideModal }) {
   const { pfp, setPfp } = usePfp();
   const { t } = useTranslation();
+  const [customFields, setCustomFields] = useState([]);
+  const [customFieldValues, setCustomFieldValues] = useState({});
+  const [showCustomFields, setShowCustomFields] = useState(false);
+
+  // Load custom fields on mount
+  useEffect(() => {
+    async function loadCustomFields() {
+      if (!user?.id) return;
+
+      const { metadata, success } = await UserMetadata.getMetadata(user.id);
+      if (success && metadata) {
+        setCustomFields(metadata);
+        // Initialize values from metadata
+        const values = {};
+        metadata.forEach(field => {
+          if (field.value !== null && field.value !== undefined) {
+            values[field.fieldName] = field.value;
+          }
+        });
+        setCustomFieldValues(values);
+      }
+    }
+    loadCustomFields();
+  }, [user?.id]);
 
   const handleFileUpload = async (event) => {
     const file = event.target.files[0];
@@ -52,6 +78,7 @@ export default function AccountModal({ user, hideModal }) {
       data[key] = value;
     }
 
+    // Update user profile
     const { success, error } = await System.updateUser(data);
     if (success) {
       let storedUser = JSON.parse(localStorage.getItem(AUTH_USER));
@@ -60,6 +87,20 @@ export default function AccountModal({ user, hideModal }) {
         storedUser.bio = data.bio;
         localStorage.setItem(AUTH_USER, JSON.stringify(storedUser));
       }
+
+      // Update custom fields
+      if (Object.keys(customFieldValues).length > 0) {
+        const { success: metadataSuccess, error: metadataError } =
+          await UserMetadata.updateMetadata(user.id, customFieldValues);
+        if (!metadataSuccess) {
+          showToast(
+            `Profile updated, but custom fields failed: ${metadataError}`,
+            "warning"
+          );
+          return;
+        }
+      }
+
       showToast(t("profile_settings.profile_updated"), "success", {
         clear: true,
       });
@@ -193,6 +234,40 @@ export default function AccountModal({ user, hideModal }) {
                   <AutoSpeakPreference />
                 </div>
               </div>
+              {customFields.length > 0 && (
+                <div className="border-t border-theme-modal-border pt-4 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomFields(!showCustomFields)}
+                    className="flex items-center justify-between w-full text-white hover:bg-theme-bg-secondary p-2 rounded-lg transition-all"
+                  >
+                    <h4 className="font-semibold">Custom Fields ({customFields.length})</h4>
+                    {showCustomFields ? (
+                      <CaretDown size={20} weight="bold" />
+                    ) : (
+                      <CaretUp size={20} weight="bold" />
+                    )}
+                  </button>
+                  {showCustomFields && (
+                    <div className="space-y-4 mt-4">
+                      {customFields.map((field) => (
+                        <CustomFieldInput
+                          key={field.fieldName}
+                          field={field}
+                          value={customFieldValues[field.fieldName]}
+                          onChange={(fieldName, value) => {
+                            setCustomFieldValues(prev => ({
+                              ...prev,
+                              [fieldName]: value
+                            }));
+                          }}
+                          readOnly={field.isAdminOnly}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex justify-between items-center border-t border-theme-modal-border pt-4 p-6">
               <button

@@ -285,6 +285,11 @@ const SidebarOptions = ({ user = null, t }) => (
               href: paths.settings.invites(),
               roles: ["admin", "manager"],
             },
+            {
+              btnText: "Custom Fields",
+              href: paths.settings.customFields(),
+              roles: ["admin"],
+            },
           ]}
         />
         <Option

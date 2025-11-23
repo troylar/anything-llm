@@ -1,6 +1,8 @@
-import React, { useState } from "react";
-import { X } from "@phosphor-icons/react";
+import React, { useState, useEffect } from "react";
+import { X, CaretDown, CaretUp } from "@phosphor-icons/react";
 import Admin from "@/models/admin";
+import UserMetadata from "@/models/userMetadata";
+import CustomFieldInput from "@/components/UserProfile/CustomFieldInput";
 import { MessageLimitInput, RoleHintDisplay } from "../..";
 import { AUTH_USER } from "@/utils/constants";
 
@@ -11,6 +13,30 @@ export default function EditUserModal({ currentUser, user, closeModal }) {
     enabled: user.dailyMessageLimit !== null,
     limit: user.dailyMessageLimit || 10,
   });
+  const [customFields, setCustomFields] = useState([]);
+  const [customFieldValues, setCustomFieldValues] = useState({});
+  const [showCustomFields, setShowCustomFields] = useState(false);
+
+  // Load custom fields on mount
+  useEffect(() => {
+    async function loadCustomFields() {
+      if (!user?.id) return;
+
+      const { metadata, success } = await UserMetadata.getMetadata(user.id);
+      if (success && metadata) {
+        setCustomFields(metadata);
+        // Initialize values from metadata
+        const values = {};
+        metadata.forEach(field => {
+          if (field.value !== null && field.value !== undefined) {
+            values[field.fieldName] = field.value;
+          }
+        });
+        setCustomFieldValues(values);
+      }
+    }
+    loadCustomFields();
+  }, [user?.id]);
 
   const handleUpdate = async (e) => {
     setError(null);
@@ -29,6 +55,16 @@ export default function EditUserModal({ currentUser, user, closeModal }) {
 
     const { success, error } = await Admin.updateUser(user.id, data);
     if (success) {
+      // Update custom fields if any were changed
+      if (Object.keys(customFieldValues).length > 0) {
+        const { success: metadataSuccess, error: metadataError } =
+          await UserMetadata.updateMetadata(user.id, customFieldValues);
+        if (!metadataSuccess) {
+          setError(`User updated, but custom fields failed: ${metadataError}`);
+          return;
+        }
+      }
+
       // Update local storage if we're editing our own user
       if (currentUser && currentUser.id === user.id) {
         currentUser.username = data.username;
@@ -59,7 +95,10 @@ export default function EditUserModal({ currentUser, user, closeModal }) {
             <X size={24} weight="bold" className="text-white" />
           </button>
         </div>
-        <div className="p-6">
+        <div
+          className="overflow-y-auto p-6"
+          style={{ maxHeight: "calc(100vh - 200px)" }}
+        >
           <form onSubmit={handleUpdate}>
             <div className="space-y-4">
               <div>
@@ -147,6 +186,40 @@ export default function EditUserModal({ currentUser, user, closeModal }) {
                 limit={messageLimit.limit}
                 updateState={setMessageLimit}
               />
+              {customFields.length > 0 && (
+                <div className="border-t border-theme-modal-border pt-4 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomFields(!showCustomFields)}
+                    className="flex items-center justify-between w-full text-white hover:bg-theme-bg-secondary p-2 rounded-lg transition-all"
+                  >
+                    <h4 className="font-semibold">Custom Fields ({customFields.length})</h4>
+                    {showCustomFields ? (
+                      <CaretDown size={20} weight="bold" />
+                    ) : (
+                      <CaretUp size={20} weight="bold" />
+                    )}
+                  </button>
+                  {showCustomFields && (
+                    <div className="space-y-4 mt-4">
+                      {customFields.map((field) => (
+                        <CustomFieldInput
+                          key={field.fieldName}
+                          field={field}
+                          value={customFieldValues[field.fieldName]}
+                          onChange={(fieldName, value) => {
+                            setCustomFieldValues(prev => ({
+                              ...prev,
+                              [fieldName]: value
+                            }));
+                          }}
+                          readOnly={false} // Admins can edit all fields
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {error && <p className="text-red-400 text-sm">Error: {error}</p>}
             </div>
             <div className="flex justify-between items-center mt-6 pt-6 border-t border-theme-modal-border">
